@@ -1,0 +1,92 @@
+#include <Servo.h>
+
+Servo eyeUpDown;     // eye updown
+Servo jaw;           // jaw
+Servo headRotate;    // head rotate
+Servo eyeLeftRight;  // eye leftright
+
+// Safe ranges
+const int EYE_UD_MIN = 88,  EYE_UD_MAX = 100;
+const int JAW_MIN    = 80,  JAW_MAX    = 140;
+const int HEAD_MIN   = 30,  HEAD_MAX   = 100;
+const int EYE_LR_MIN = 85,  EYE_LR_MAX = 100;
+
+// Last commanded angles, so servos re-attach at the same spot
+int lastUD = (EYE_UD_MIN + EYE_UD_MAX) / 2;
+int lastJaw = JAW_MIN;
+int lastHead = (HEAD_MIN + HEAD_MAX) / 2;
+int lastLR = (EYE_LR_MIN + EYE_LR_MAX) / 2;
+
+bool servosOn = false;
+
+char buf[40];
+byte idx = 0;
+
+void attachAll() {
+  // write before attach so the first pulse is the last known position (no jump)
+  eyeUpDown.write(lastUD);
+  jaw.write(lastJaw);
+  headRotate.write(lastHead);
+  eyeLeftRight.write(lastLR);
+
+  eyeUpDown.attach(9);
+  jaw.attach(10);
+  headRotate.attach(11);
+  eyeLeftRight.attach(12);
+  servosOn = true;
+}
+
+void detachAll() {
+  eyeUpDown.detach();
+  jaw.detach();
+  headRotate.detach();
+  eyeLeftRight.detach();
+  servosOn = false;
+}
+
+void setup() {
+  Serial.begin(115200);       // must match BAUD in sketch.js
+  attachAll();                // starts at neutral
+}
+
+// Expects lines like:  eyeUD,jaw,head,eyeLR\n   e.g. "94,80,65,92\n"
+// Also accepts:        OFF\n (detach all servos)   ON\n (re-attach)
+void handleLine(char *line) {
+  if (strcmp(line, "OFF") == 0) {
+    if (servosOn) detachAll();
+    return;
+  }
+  if (strcmp(line, "ON") == 0) {
+    if (!servosOn) attachAll();
+    return;
+  }
+
+  int ud, j, h, lr;
+  if (sscanf(line, "%d,%d,%d,%d", &ud, &j, &h, &lr) == 4) {
+    lastUD   = constrain(ud, EYE_UD_MIN, EYE_UD_MAX);
+    lastJaw  = constrain(j,  JAW_MIN,    JAW_MAX);
+    lastHead = constrain(h,  HEAD_MIN,   HEAD_MAX);
+    lastLR   = constrain(lr, EYE_LR_MIN, EYE_LR_MAX);
+
+    if (!servosOn) return;    // ignore stray position lines while resting
+
+    eyeUpDown.write(lastUD);
+    jaw.write(lastJaw);
+    headRotate.write(lastHead);
+    eyeLeftRight.write(lastLR);
+  }
+}
+
+void loop() {
+  while (Serial.available() > 0) {
+    char c = Serial.read();
+    if (c == '\r') continue;  // tolerate \r\n line endings
+    if (c == '\n') {
+      buf[idx] = '\0';
+      handleLine(buf);
+      idx = 0;
+    } else if (idx < sizeof(buf) - 1) {
+      buf[idx++] = c;
+    }
+  }
+}
