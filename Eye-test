@@ -1,0 +1,91 @@
+let classifier;
+let label = "listening...";
+let conf = 0;
+let status = "not connected";
+let lastSentMsg = "-";
+let lastSentTime = 0;
+
+const soundModelURL = 'https://teachablemachine.withgoogle.com/models/meLIT1fAs/model.json';
+
+let port, writer;
+
+async function connectArduino() {
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600 });
+    writer = port.writable.getWriter();
+    status = "connected - waiting for Arduino reset...";
+    setTimeout(() => { status = "ready"; }, 2500);
+  } catch (e) {
+    status = "connect failed: " + e.message;
+    console.error(e);
+  }
+}
+
+async function sendToArduino(ch) {
+  if (!writer) { lastSentMsg = "NOT SENT (not connected)"; return; }
+  try {
+    await writer.write(new TextEncoder().encode(ch));
+    lastSentMsg = "sent " + ch;
+    console.log("sent", ch);
+  } catch (e) {
+    lastSentMsg = "send failed: " + e.message;
+    console.error(e);
+  }
+}
+
+function preload() {
+  classifier = ml5.soundClassifier(soundModelURL);
+}
+
+function setup() {
+  createCanvas(360, 260);
+
+  createButton('Connect Arduino').mousePressed(connectArduino);
+  createElement('br');
+
+  // test buttons bypass the mic completely
+  ['L', 'R', 'U', 'D'].forEach(c => {
+    createButton('Test ' + c).mousePressed(() => sendToArduino(c));
+  });
+
+  classifier.classify(gotResult);
+}
+
+function draw() {
+  background(0);
+  fill(255);
+  textAlign(CENTER, CENTER);
+  textSize(28);
+  text(label, width / 2, 70);
+  textSize(16);
+  text("confidence: " + nf(conf, 1, 2), width / 2, 110);
+  text("serial: " + status, width / 2, 150);
+  text(lastSentMsg, width / 2, 190);
+}
+
+function gotResult(error, results) {
+  if (error) { console.error(error); return; }
+
+
+  label = results[0].label;
+  conf = results[0].confidence;
+  console.log(results.map(r => r.label + " " + r.confidence.toFixed(2)).join(" | "));
+
+
+  const word = label.toLowerCase().replace(/[^a-z]/g, '');
+
+  if (conf < 0.6) return;
+  if (millis() - lastSentTime < 500) return;
+
+  const map = { up: 'U', down: 'D', left: 'L', right: 'R' };
+  let ch = null;
+  for (const key in map) {
+    if (word === key || word.endsWith(key)) ch = map[key];
+  }
+
+  if (ch) {
+    sendToArduino(ch);
+    lastSentTime = millis();
+  }
+}
