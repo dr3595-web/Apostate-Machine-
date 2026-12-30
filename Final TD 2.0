@@ -1,0 +1,46 @@
+import json, base64, os, tempfile
+
+DIR = tempfile.gettempdir().replace('\\', '/')
+SLOTS = 8
+n = [0]
+
+def onHTTPRequest(webServerDAT, request, response):
+    return response
+
+def onWebSocketOpen(webServerDAT, client, uri):
+    return
+
+def onWebSocketClose(webServerDAT, client):
+    return
+
+def onWebSocketReceiveText(webServerDAT, client, data):
+    if data.startswith('F:'):
+        n[0] = (n[0] + 1) % SLOTS
+        path = '%s/p5frame_%d.png' % (DIR, n[0])
+        try:
+            with open(path, 'wb') as f:
+                f.write(base64.b64decode(data[2:]))
+            op('moviefilein1').par.file = path
+        except Exception as e:
+            pass
+        return
+
+    try:
+        d = json.loads(data)
+    except Exception:
+        return
+
+    if 'rest' in d:
+        sw = op('switch1')
+        if sw:
+            names = [i.name for i in sw.inputs]
+            gif = names.index('moviefilein2') if 'moviefilein2' in names else 1
+            sw.par.index = gif if d['rest'] else 1 - gif
+        return
+
+    c = op('constant1')
+    keys = ['jaw', 'head', 'eyeLR', 'eyeUD', 'faceX', 'faceY', 'faceW', 'faceH']
+    for i, k in enumerate(keys):
+        if k in d:
+            setattr(c.par, 'name%d' % i, k)
+            setattr(c.par, 'value%d' % i, d[k])
